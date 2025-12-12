@@ -7,22 +7,28 @@ import logging
 app = FastAPI(title="Neoz Content Moderator API")
 logger = logging.getLogger(__name__)
 
-# Hugging Face Inference API details for the same model
-# You need to get a FREE API token from https://huggingface.co/settings/tokens
-# For now, we'll use a mock. Replace with real token later.
+# Hugging Face Inference API
 HF_API_URL = "https://api-inference.huggingface.co/models/unitary/toxic-bert"
-# Set your token as an environment variable named HF_TOKEN on Render
-HF_TOKEN = os.getenv("HF_TOKEN", "YOUR_TOKEN_HERE")
+HF_TOKEN = os.getenv("HF_TOKEN")
+logger.info(f"HF_TOKEN is set: {HF_TOKEN is not None}")  # This will appear in Render logs
 
-headers = {"Authorization": f"Bearer {HF_TOKEN}"}
+headers = {"Authorization": f"Bearer {HF_TOKEN}"} if HF_TOKEN else {}
 
 def query_huggingface(payload):
     """Send request to Hugging Face Inference API."""
+    if not HF_TOKEN:
+        logger.warning("No HF_TOKEN set. Using mock.")
+        return None
     try:
         response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=30)
-        return response.json()
+        logger.info(f"HF API Status: {response.status_code}")
+        if response.status_code == 200:
+            return response.json()
+        else:
+            logger.warning(f"HF API Error: {response.text}")
+            return None
     except Exception as e:
-        logger.error(f"Hugging Face API error: {e}")
+        logger.error(f"Hugging Face API request failed: {e}")
         return None
 
 class TextRequest(BaseModel):
@@ -34,15 +40,14 @@ def moderate(request: TextRequest):
     if not request.api_key.startswith("neoz_"):
         raise HTTPException(status_code=402, detail="Invalid API key")
 
-    # Try to get real results from Hugging Face
+    # Try to get real results
     hf_result = query_huggingface({"inputs": request.text})
     
     if hf_result and isinstance(hf_result, list):
-        # Success: return the real AI results
         return {"input": request.text, "results": hf_result[0], "source": "huggingface-api"}
     else:
-        # Fallback to mock data if API fails (for now)
-        logger.warning("Using mock data. Set HF_TOKEN for real AI.")
+        # Fallback to mock
+        logger.warning("Falling back to mock data.")
         mock_results = [
             {"label": "toxic", "score": 0.05},
             {"label": "severe_toxic", "score": 0.01},
