@@ -15,13 +15,25 @@ logger.info(f"HF_TOKEN is set: {HF_TOKEN is not None}")  # This will appear in R
 headers = {"Authorization": f"Bearer {HF_TOKEN}"} if HF_TOKEN else {}
 
 def query_huggingface(payload):
-    """Send request to Hugging Face Inference API."""
+    """Send request to Hugging Face Inference API, handle model loading."""
     if not HF_TOKEN:
         logger.warning("No HF_TOKEN set. Using mock.")
         return None
     try:
-        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=30)
+        # First, try a normal request
+        response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=45)
         logger.info(f"HF API Status: {response.status_code}")
+        
+        # If model is loading (status 503), it returns an 'estimated_time'
+        if response.status_code == 503:
+            estimate = response.json().get('estimated_time', 20)
+            logger.info(f"Model loading. Waiting ~{estimate}s...")
+            # Wait a bit longer than estimated, then retry once
+            import time
+            time.sleep(estimate + 5)
+            response = requests.post(HF_API_URL, headers=headers, json=payload, timeout=60)
+            logger.info(f"Retry Status: {response.status_code}")
+        
         if response.status_code == 200:
             return response.json()
         else:
